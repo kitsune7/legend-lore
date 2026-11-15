@@ -55,6 +55,12 @@ def run(
     asr_segs = asr.transcribe(wav, model_size=model_size, language=language)
     print(f"      {len(asr_segs)} transcript segments")
 
+    # Save the raw Whisper transcript before diarization so it survives a
+    # diarization failure and can be inspected independently of speaker labels.
+    asr_txt_path = out_dir / f"{stem}.raw_transcript.txt"
+    asr_txt_path.write_text("\n".join(s.text for s in asr_segs) + "\n")
+    print(f"      wrote {asr_txt_path}")
+
     print("[3/5] diarize (who spoke when)")
     rttm = out_dir / f"{stem}.rttm"
     diar_segs = diarize.diarize(wav, num_speakers=num_speakers,
@@ -82,6 +88,7 @@ def run(
     json_path.write_text(json.dumps(transcript, indent=2))
     write_srt(utterances, srt_path)
 
-    print(f"\nWrote:\n  {json_path}\n  {srt_path}\n  {rttm}")
+    print(f"\nWrote:\n  {asr_txt_path}\n  {json_path}\n  {srt_path}\n  {rttm}")
     return {"json": str(json_path), "srt": str(srt_path), "rttm": str(rttm),
+            "whisper_txt": str(asr_txt_path),
             "utterances": utterances, "diar_segs": diar_segs}
