@@ -31,6 +31,7 @@ class Utterance:
     speaker: str | None               # raw diarization cluster; None = no speech overlap
     player_name: str | None = None    # filled only if enrollment ran
     spk_confidence: float | None = None
+    low_confidence: bool = False      # short burst or close call: treat the speaker as a guess
     ic_ooc: str | None = None         # downstream hook — left null by this component
     character_name: str | None = None # downstream hook — left null by this component
 
@@ -42,6 +43,7 @@ class Utterance:
             "speaker": self.speaker,
             "player_name": self.player_name,
             "spk_confidence": self.spk_confidence,
+            "low_confidence": self.low_confidence,
             "ic_ooc": self.ic_ooc,
             "character_name": self.character_name,
         }
