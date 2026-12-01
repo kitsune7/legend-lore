@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import asr, diarize, enroll, merge, preprocess, youtube
+from . import align, asr, diarize, enroll, identify, merge, preprocess, youtube
 
 
 def _fmt_ts(t: float) -> str:
@@ -16,7 +16,7 @@ def _fmt_ts(t: float) -> str:
 def write_srt(utterances, path: str | Path) -> None:
     with open(path, "w") as fh:
         for i, u in enumerate(utterances, 1):
-            who = u.player_name or u.speaker or "unknown"
+            who = (u.player_name or u.speaker or "unknown") + (" (?)" if u.low_confidence else "")
             fh.write(f"{i}\n{_fmt_ts(u.start)} --> {_fmt_ts(u.end)}\n{who}: {u.text}\n\n")
 
 
@@ -29,7 +29,16 @@ def run(
     language: str | None = None,
     drop_silence: bool = False,
     min_speakers: int | None = None,
+    use_identify: bool = False,
+    align_words: bool = False,
+    keep_sentences: bool = False,
 ) -> dict:
+    """`use_identify` labels speech by matching each 1.5 s window to the roster's voices
+    (needs a roster with enroll_wav or enroll_spans per player) instead of clustering.
+    `align_words` forced-aligns Whisper's words to the audio before lines are split.
+    `keep_sentences` keeps a sentence with one speaker unless the change lasts 1 s or more."""
+    if use_identify and not (roster and roster.get("players")):
+        raise ValueError("--identify needs --roster with a voice sample (enroll_wav or enroll_spans) per player")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     src = str(audio)
@@ -61,22 +70,44 @@ def run(
     asr_txt_path.write_text("\n".join(s.text for s in asr_segs) + "\n")
     print(f"      wrote {asr_txt_path}")
 
-    print("[3/5] diarize (who spoke when)")
+    if align_words:
+        print("      forced-aligning words to the audio")
+        asr_segs = align.align(asr_segs, wav)
+
     rttm = out_dir / f"{stem}.rttm"
-    diar_segs = diarize.diarize(wav, num_speakers=num_speakers,
-                                min_speakers=min_speakers, rttm_out=rttm)
-    print(f"      {len(diar_segs)} segments, "
-          f"{len({d.speaker for d in diar_segs})} speaker cluster(s)")
+    window_scores = None
+    if use_identify:
+        print("[3/5] identify roster players (who spoke when)")
+        diar_segs, window_scores = identify.identify(wav, roster, rttm_out=rttm)
+        print(f"      {len(diar_segs)} segments, {len({d.speaker for d in diar_segs})} player(s) heard")
+    else:
+        print("[3/5] diarize (who spoke when)")
+        diar_segs = diarize.diarize(wav, num_speakers=num_speakers,
+                                    min_speakers=min_speakers, rttm_out=rttm)
+        print(f"      {len(diar_segs)} segments, "
+              f"{len({d.speaker for d in diar_segs})} speaker cluster(s)")
 
     print("[4/5] merge text + speaker")
     utterances = merge.merge(
         asr_segs, diar_segs,
         min_speech_fraction=merge.DROP_SILENCE_FRACTION if drop_silence else 0.0,
+        min_run=merge.KEEP_SENTENCES_MIN_RUN if keep_sentences else 0.0,
+        keep_sentences=keep_sentences,
     )
     print(f"      {len(utterances)} utterances "
           f"({sum(u.speaker is None for u in utterances)} with no detected speaker)")
 
-    if roster and roster.get("players"):
+    if use_identify:
+        print("[5/5] confidence per line")
+        for u in utterances:
+            named = u.speaker if u.speaker not in (None, identify.UNKNOWN) else None
+            u.player_name = named or identify.UNKNOWN
+            conf = identify.line_confidence(window_scores, u.start, u.end, named)
+            u.spk_confidence = None if conf is None else round(conf, 3)
+            u.low_confidence = (u.end - u.start < identify.LOW_CONFIDENCE_SECONDS or conf is None
+                                or conf < identify.LOW_CONFIDENCE_MARGIN)
+        print(f"      {sum(u.low_confidence for u in utterances)} of {len(utterances)} lines flagged low confidence")
+    elif roster and roster.get("players"):
         print("[5/5] enrollment: match clusters -> players")
         utterances = enroll.assign_players(utterances, diar_segs, wav, roster)
     else:

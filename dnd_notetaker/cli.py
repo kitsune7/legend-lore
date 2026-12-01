@@ -3,6 +3,7 @@
 Examples:
   uv run python -m dnd_notetaker.cli --audio data/session.m4a --out outputs --model small
   uv run python -m dnd_notetaker.cli --audio data/session.wav --roster config/roster.sample.json
+  uv run python -m dnd_notetaker.cli --audio data/session.wav --roster roster.json --identify --align
 """
 from __future__ import annotations
 
@@ -29,6 +30,14 @@ def main() -> None:
     ap.add_argument("--drop-silence", action="store_true",
                     help="drop lines mostly over silence (cuts Whisper hallucinations, "
                          "but also drops speech the diarizer missed)")
+    ap.add_argument("--identify", action="store_true",
+                    help="label speakers by matching against the roster's voice samples instead of "
+                         "clustering (most accurate; needs --roster)")
+    ap.add_argument("--align", action="store_true",
+                    help="forced-align Whisper's words to the audio (fixes timestamp drift)")
+    ap.add_argument("--keep-sentences", action="store_true",
+                    help="don't split a sentence for a speaker change shorter than 1 s "
+                         "(usually a voice-match flicker); new sentences can still change speaker")
     args = ap.parse_args()
 
     roster = None
@@ -44,6 +53,9 @@ def main() -> None:
         language=args.language,
         drop_silence=args.drop_silence,
         min_speakers=args.min_speakers,
+        use_identify=args.identify,
+        align_words=args.align,
+        keep_sentences=args.keep_sentences,
     )
 
 

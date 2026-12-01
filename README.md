@@ -4,7 +4,14 @@ D&D actual-play audio → **timestamped transcript labeled with which player is 
 CS6352 project (Bradshaw, Walton, Jackson). This is the proof of concept: pretrained models
 only, no training. See [`docs/plan.md`](docs/plan.md) for the design.
 
-Pipeline: `preprocess → ASR → diarize → merge → (optional) enrollment → evaluate`
+Pipeline: `preprocess → ASR → (optional) align → diarize or identify → merge → evaluate`
+
+Two ways to label speakers:
+- **Default (clustering)** — no voice samples needed; speakers come out anonymous
+  (`SPEAKER_00`, …). About 85% of lines 2 s or longer get the right speaker on D&D audio.
+- **Recommended: `--identify` with a roster** — each player gives a short voice sample (or the
+  user names two of their lines). About 96% of lines 2 s or longer get the right *named*
+  player. See [Roster identification](#roster-identification-recommended).
 
 - **ASR** — OpenAI Whisper produces the text, with per-word timestamps. (It runs before
   diarization on purpose — see the note in `pipeline.py`.)
@@ -92,6 +99,82 @@ Options:
   speech are otherwise kept and labeled `unknown`.
 - `--min-speakers N` — a floor on the speaker count. Unlike `--num-speakers` it doesn't force an
   exact count, which made results worse on AMI.
+- `--identify` — label speakers by matching against the roster's voices (needs `--roster`).
+- `--align` — forced-align Whisper's words to the audio to fix its timestamp drift. The first
+  use downloads a ~1.2 GB aligner model.
+- `--keep-sentences` — inside a sentence, ignore speaker changes shorter than 1 s (usually a
+  voice-match flicker) so sentences stay whole; on D&D clips +1 pt of words with the right speaker,
+  but split-second interruptions get folded into the surrounding sentence. Off by default.
+
+## Roster identification (recommended)
+
+```bash
+uv run python -m dnd_notetaker.cli --audio data/session.wav --roster roster.json --identify --align
+```
+
+Each speech window (1.5 s) is matched to the closest player's voice fingerprint, then a second
+pass refreshes each player's fingerprint from the lines confidently assigned to them in this
+session. Every player is known from the start, so even a quiet player is recognized on their
+first line, and lines come out with real names.
+
+**Roster format** — one entry per person at the table (DM included). Give each player either a
+recording or lines from the session itself:
+
+```json
+{"players": [
+  {"player_name": "Matt",  "enroll_wav": "voices/matt.wav"},
+  {"player_name": "Laura", "enroll_wav": ["voices/laura.wav", "voices/laura_character.wav"]},
+  {"player_name": "Sam",   "enroll_spans": [[512.3, 515.0], [640.1, 643.8]]}
+]}
+```
+
+- `enroll_wav` — a clean recording of that person talking. **About 10 s is enough** (20 s is
+  ~1 point better; 5 s loses ~5 points). A list adds extra voices (e.g. a character voice).
+- `enroll_spans` — `[start, end]` seconds in *this session's* audio where that person is talking
+  (e.g. two lines the user tapped and named). No separate recording needed; ~6 points less
+  accurate than a recording.
+
+**Confidence** — every line gets `spk_confidence` (how clearly the chosen player beat the next
+closest) and `low_confidence: true` when the line is under 1 s or the margin is under 0.05.
+The SRT marks those lines `(?)`. On our tests about 7% of lines (1 s+) were flagged and they were
+right only ~51% of the time, versus ~93% for unflagged lines — treat flagged speakers as guesses.
+
+**Results on D&D audio** (Critical Role, 5 held-out 10-minute clips, 3 casts incl. two DMs;
+ground truth from the speaker-named subtitles; settings tuned on one separate clip):
+
+| Setup | Lines 2 s+ correct | Speech-time correct |
+|---|---|---|
+| Default clustering | ~85% | ~83% |
+| `--identify --align`, 20 s samples | **~96%** | **~93%** |
+| `--identify --align`, 10 s samples | ~95% | ~93% |
+| `--identify --align`, two tapped lines per person | ~90% | ~87% |
+
+Lines under 1 s ("Oh!", "Yeah.") are left out of these numbers: they carry little voice
+information and the subtitle timing is least reliable there. Results are approximate — the
+subtitles themselves are occasionally wrong.
+
+## Output format
+
+Each run writes to `outputs/` (named after the audio file or YouTube video ID):
+
+| File | What it is |
+|---|---|
+| `<name>.transcript.json` | Every line with timing, text and speaker — the input for later stages |
+| `<name>.srt` | Human-readable subtitles, `Name: text` (`(?)` = low confidence) |
+| `<name>.rttm` | Who spoke when, for scoring with `dnd_notetaker.evaluate` |
+| `<name>.raw_transcript.txt` | Whisper's text only, written before speaker labeling |
+
+`transcript.json` is `{"audio": "...", "segments": [line, ...]}`, one object per line:
+
+| Field | Meaning |
+|---|---|
+| `start`, `end` | Seconds from the start of the audio (forced-aligned with `--align`) |
+| `text` | What was said (Whisper) |
+| `speaker` | Raw label: player name with `--identify`, else `SPEAKER_xx`; `null` if no speech was detected |
+| `player_name` | Player name (`--identify`, or `--roster` naming); `"unknown"` if no player matched |
+| `spk_confidence` | How clearly the speaker won (higher = clearer); `null` without `--identify` |
+| `low_confidence` | `true` = treat the speaker as a guess (short line or close call) |
+| `ic_ooc`, `character_name` | Always `null` for now — filled by the planned in-character stage |
 
 ## Evaluate
 
@@ -117,9 +200,8 @@ diarization. Run `bash scripts/fetch_ami.sh` first, then from the repo root:
 
 (`ami_compare` and `vad_tuning` take ~20 min on CPU; `ami_identify` ~2 min.)
 
-`dnd_notetaker/identify.py` is that experimental alternative to clustering: it labels each
-1.5s window with the closest enrolled player (and allows several voice samples per player, e.g.
-a character voice). It isn't wired into the CLI yet — we'll evaluate it on D&D audio first.
+On AMI meetings, identification only tied clustering; on D&D audio it is clearly better (see
+[Roster identification](#roster-identification-recommended)) and is now the `--identify` option.
 
 ## Dependency changes
 
@@ -131,8 +213,8 @@ in `pyproject.toml`; do not upgrade them independently without checking the pipe
 ## Layout
 
 ```
-dnd_notetaker/   pipeline package (preprocess, asr, diarize, merge, enroll, evaluate, cli, hf;
-                 identify = experimental)
+dnd_notetaker/   pipeline package (preprocess, asr, align, diarize, identify, merge, enroll,
+                 evaluate, cli, hf, youtube)
 experiments/     one-off AMI experiments, each documents its own result
 scripts/         sample audio, YouTube clip fetch, AMI download (+ ES2004b for enrollment)
 config/          roster files (player names + enrollment wavs)
