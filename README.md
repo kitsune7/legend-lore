@@ -102,6 +102,9 @@ Options:
 - `--identify` — label speakers by matching against the roster's voices (needs `--roster`).
 - `--align` — forced-align Whisper's words to the audio to fix its timestamp drift. The first
   use downloads a ~1.2 GB aligner model.
+- `--keep-sentences` — inside a sentence, ignore speaker changes shorter than 1 s (usually a
+  voice-match flicker) so sentences stay whole; on D&D clips +1 pt of words with the right speaker,
+  but split-second interruptions get folded into the surrounding sentence. Off by default.
 
 ## Roster identification (recommended)
 

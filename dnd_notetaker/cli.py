@@ -35,6 +35,9 @@ def main() -> None:
                          "clustering (most accurate; needs --roster)")
     ap.add_argument("--align", action="store_true",
                     help="forced-align Whisper's words to the audio (fixes timestamp drift)")
+    ap.add_argument("--keep-sentences", action="store_true",
+                    help="don't split a sentence for a speaker change shorter than 1 s "
+                         "(usually a voice-match flicker); new sentences can still change speaker")
     args = ap.parse_args()
 
     roster = None
@@ -52,6 +55,7 @@ def main() -> None:
         min_speakers=args.min_speakers,
         use_identify=args.identify,
         align_words=args.align,
+        keep_sentences=args.keep_sentences,
     )
 
 

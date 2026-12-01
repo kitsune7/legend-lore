@@ -31,10 +31,12 @@ def run(
     min_speakers: int | None = None,
     use_identify: bool = False,
     align_words: bool = False,
+    keep_sentences: bool = False,
 ) -> dict:
     """`use_identify` labels speech by matching each 1.5 s window to the roster's voices
     (needs a roster with enroll_wav or enroll_spans per player) instead of clustering.
-    `align_words` forced-aligns Whisper's words to the audio before lines are split."""
+    `align_words` forced-aligns Whisper's words to the audio before lines are split.
+    `keep_sentences` keeps a sentence with one speaker unless the change lasts 1 s or more."""
     if use_identify and not (roster and roster.get("players")):
         raise ValueError("--identify needs --roster with a voice sample (enroll_wav or enroll_spans) per player")
     out_dir = Path(out_dir)
@@ -89,6 +91,8 @@ def run(
     utterances = merge.merge(
         asr_segs, diar_segs,
         min_speech_fraction=merge.DROP_SILENCE_FRACTION if drop_silence else 0.0,
+        min_run=merge.KEEP_SENTENCES_MIN_RUN if keep_sentences else 0.0,
+        keep_sentences=keep_sentences,
     )
     print(f"      {len(utterances)} utterances "
           f"({sum(u.speaker is None for u in utterances)} with no detected speaker)")
