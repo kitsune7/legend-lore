@@ -194,7 +194,12 @@ against the speaker-named subtitles (needs `HF_TOKEN`; ~600 MB of downloads; ~30
 ```bash
 uv run python -m experiments.cr_testset             # download, voice samples + rosters, run, score
 uv run python -m experiments.cr_testset --baseline  # also score default clustering
+uv run python -m experiments.cr_testset --episodes c2e1 --config my_episodes.json   # other videos
 ```
+
+The videos, clip times, voice-sample sources and cast are in
+[`experiments/cr_testset_episodes.json`](experiments/cr_testset_episodes.json); copy it and pass
+`--config` to test other episodes (any YouTube video whose subtitles name the speaker).
 
 It downloads six 10-minute test clips from three episodes (Exandria Unlimited: Calamity E1,
 C2E1, C3E1) plus other parts of the same episodes, cuts ~20 s of voice per cast member from

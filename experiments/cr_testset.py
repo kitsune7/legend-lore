@@ -12,12 +12,16 @@ Run (from the repo root; needs HF_TOKEN; ~600 MB of downloads; ~30–60 min on C
   uv run python -m experiments.cr_testset
   uv run python -m experiments.cr_testset --baseline         # also score default clustering
   uv run python -m experiments.cr_testset --stage score       # re-score existing outputs
+  uv run python -m experiments.cr_testset --episodes c2e1     # only some episodes
+  uv run python -m experiments.cr_testset --config my.json    # other videos / clips / cast
+
+Episodes (video, clip times, voice pools, cast) live in experiments/cr_testset_episodes.json.
 
 Audio lands in data/ and outputs/ (both gitignored). Critical Role audio is for local research
 only — never commit or redistribute it.
 
-Result (2026-12-02, Whisper base): lines 2 s+ correct 96.5% held-out (clustering ~85%);
-exu_a was used for tuning and is left out of the held-out total.
+Result (2026-12-02, Whisper base, default config): lines 2 s+ correct 96.5% held-out
+(clustering ~85%); exu_a was used for tuning and is left out of the held-out total.
 """
 from __future__ import annotations
 
@@ -32,18 +36,38 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA, OUT = ROOT / "data", ROOT / "outputs"
 SR, TRIM, SAMPLE_SECONDS = 16000, 0.15, 20.0
-TUNING_CLIP = "exu_a"
+DEFAULT_CONFIG = Path(__file__).with_name("cr_testset_episodes.json")
+EPISODES: dict = {}   # filled by load_config()
+TUNING: set[str] = set()
 
-# (YouTube id, test clips (name, start s), voice pools (start s, length s), cast)
-EPISODES = {
-    "exu": ("KlIkkeWmVvA", [("exu_a", 1200), ("exu_b", 1800)], [(0, 1200), (2400, 3600)],
-            ["Aabria", "Brennan", "Lou", "Luis", "Marisha", "Sam", "Travis"]),
-    "c2e1": ("byva0hOj8CU", [("c2e1_a", 6900), ("c2e1_b", 9900)], [(2100, 1800)],
-             ["Ashley", "Laura", "Liam", "Marisha", "Matt", "Sam", "Taliesin", "Travis"]),
-    "c3e1": ("P8pLvV3FjPc", [("c3e1_a", 7200), ("c3e1_b", 12600)], [(5700, 1200), (8100, 600)],
-             ["Ashley", "Laura", "Liam", "Marisha", "Matt", "Robbie", "Sam", "Taliesin", "Travis"]),
-}
-CLIP_SECONDS = 600
+
+def _seconds(t) -> float:
+    """'H:MM:SS', 'MM:SS' or a number of seconds."""
+    if isinstance(t, (int, float)):
+        return float(t)
+    parts = [float(x) for x in str(t).split(":")]
+    return sum(v * 60 ** i for i, v in enumerate(reversed(parts)))
+
+
+def load_config(path: Path, only: list[str] | None = None) -> None:
+    cfg = json.loads(Path(path).read_text())
+    default_len = _seconds(cfg.get("clip_length", 600))
+    for ep, e in cfg["episodes"].items():
+        if only and ep not in only:
+            continue
+        clips = []
+        for c in e["clips"]:
+            clips.append((c["name"], _seconds(c["start"]), _seconds(c.get("length", default_len))))
+            if c.get("tuning"):
+                TUNING.add(c["name"])
+        pools = [(_seconds(p["start"]), _seconds(p["length"])) for p in e["voice_pools"]]
+        for name, cs, cl in clips:   # voice samples must not come from the clips being scored
+            for ps, pl in pools:
+                if cs < ps + pl and ps < cs + cl:
+                    sys.exit(f"config error: voice pool {ps:.0f}-{ps + pl:.0f}s overlaps test clip {name} in {ep}")
+        EPISODES[ep] = {"video": e["video"], "clips": clips, "pools": pools, "cast": e["cast"]}
+    if only and set(only) - set(EPISODES):
+        sys.exit(f"unknown episode(s): {', '.join(sorted(set(only) - set(EPISODES)))}")
 
 
 # ---------- subtitles ----------
@@ -74,9 +98,9 @@ def load_subtitles(srt: Path, start: float, length: float) -> list[tuple[float, 
 
 # ---------- stages ----------
 def download() -> None:
-    for ep, (vid, clips, pools, _) in EPISODES.items():
-        jobs = [(name, start, CLIP_SECONDS) for name, start in clips]
-        jobs += [(f"{ep}_pool{i}", start, length) for i, (start, length) in enumerate(pools)]
+    for ep, e in EPISODES.items():
+        vid, clips, pools = e["video"], e["clips"], e["pools"]
+        jobs = list(clips) + [(f"{ep}_pool{i}", start, length) for i, (start, length) in enumerate(pools)]
         for name, start, length in jobs:
             if (DATA / f"crtest_{name}.wav").exists():
                 continue
@@ -99,10 +123,14 @@ def build_samples() -> None:
     import numpy as np
     import soundfile as sf
 
-    for ep, (_, _, pools, cast) in EPISODES.items():
+    for ep, e in EPISODES.items():
+        pools, cast = e["pools"], e["cast"]
         roster_path = DATA / f"crtest_{ep}_roster.json"
         if roster_path.exists():
-            continue
+            have = {p["player_name"] for p in json.loads(roster_path.read_text())["players"]}
+            if have <= set(cast) and len(have) >= len(cast) - 1:
+                continue   # up to date (a cast member with no solo lines may be missing)
+            print(f"[samples] {ep}: cast changed — rebuilding voice samples")
         srt = DATA / f"crtest_{ep}.en.srt"
         audio = [sf.read(DATA / f"crtest_{ep}_pool{i}.wav", dtype="float32")[0] for i in range(len(pools))]
         spans = defaultdict(list)
@@ -131,8 +159,8 @@ def build_samples() -> None:
 
 
 def run(model: str, baseline: bool) -> None:
-    for ep, (_, clips, _, _) in EPISODES.items():
-        for name, _ in clips:
+    for ep, e in EPISODES.items():
+        for name, _, _ in e["clips"]:
             for mode, flags in (("identify", ["--roster", str(DATA / f"crtest_{ep}_roster.json"), "--identify", "--align"]),
                                 ("baseline", [])):
                 if mode == "baseline" and not baseline:
@@ -149,13 +177,14 @@ def run(model: str, baseline: bool) -> None:
 def score() -> None:
     def tally(mode):
         res = {}
-        for ep, (_, clips, _, cast) in EPISODES.items():
-            for name, start in clips:
+        for ep, e in EPISODES.items():
+            cast = e["cast"]
+            for name, start, length in e["clips"]:
                 path = OUT / f"cr_testset_{mode}" / f"crtest_{name}.transcript.json"
                 if not path.exists():
                     continue
                 lines = [s for s in json.loads(path.read_text())["segments"] if s["text"].strip()]
-                subs = load_subtitles(DATA / f"crtest_{ep}.en.srt", start, CLIP_SECONDS + 5)
+                subs = load_subtitles(DATA / f"crtest_{ep}.en.srt", start, length + 5)
                 at = lambda x: min(subs, key=lambda c: 0 if c[0] <= x < c[1] else min(abs(x - c[0]), abs(x - c[1])))[2]
                 truth = [at((s["start"] + s["end"]) / 2) for s in lines]
                 if mode == "identify":
@@ -185,12 +214,13 @@ def score() -> None:
             continue
         label = "--identify --align" if mode == "identify" else "default clustering (best-case naming)"
         print(f"\n{label}")
-        print(f"  {'clip':10} {'lines 2s+':>10} {'speech-time':>12} {'all words':>10}")
+        w = max(10, *(len(n) for n in res))
+        print(f"  {'clip':{w}} {'lines 2s+':>10} {'speech-time':>12} {'all words':>10}")
         for name, r in res.items():
-            note = "  (tuning clip)" if name == TUNING_CLIP else ""
-            print(f"  {name:10} {pct([r], 'ge2'):9.1f}% {pct([r], 'sec'):11.1f}% {pct([r], 'words'):9.1f}%{note}")
-        held = [r for n, r in res.items() if n != TUNING_CLIP]
-        print(f"  {'HELD-OUT':10} {pct(held, 'ge2'):9.1f}% {pct(held, 'sec'):11.1f}% {pct(held, 'words'):9.1f}%")
+            note = "  (tuning clip)" if name in TUNING else ""
+            print(f"  {name:{w}} {pct([r], 'ge2'):9.1f}% {pct([r], 'sec'):11.1f}% {pct([r], 'words'):9.1f}%{note}")
+        held = [r for n, r in res.items() if n not in TUNING]
+        print(f"  {'HELD-OUT':{w}} {pct(held, 'ge2'):9.1f}% {pct(held, 'sec'):11.1f}% {pct(held, 'words'):9.1f}%")
         (OUT / f"cr_testset_{mode}" / "scores.json").write_text(json.dumps(res, indent=1))
 
 
@@ -199,7 +229,11 @@ def main() -> None:
     ap.add_argument("--stage", choices=["all", "download", "samples", "run", "score"], default="all")
     ap.add_argument("--model", default="base", help="Whisper model (results above use base)")
     ap.add_argument("--baseline", action="store_true", help="also run and score default clustering")
+    ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG,
+                    help="episodes JSON (default: experiments/cr_testset_episodes.json)")
+    ap.add_argument("--episodes", default=None, help="comma-separated episode keys to run, e.g. c2e1,c3e1")
     args = ap.parse_args()
+    load_config(args.config, args.episodes.split(",") if args.episodes else None)
     if args.stage in ("all", "download"): download()
     if args.stage in ("all", "samples"): build_samples()
     if args.stage in ("all", "run"): run(args.model, args.baseline)

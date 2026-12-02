@@ -1,0 +1,44 @@
+{
+  "_comment": "Episodes for experiments/cr_testset.py. Copy this file and pass --config to use other videos. Times are H:MM:SS (or seconds). Each episode needs YouTube subtitles that name the speaker (e.g. 'LAURA:'). voice_pools are parts of the same video, not overlapping the test clips, used to cut ~20 s of voice per cast member. A clip marked tuning is reported but left out of the held-out total.",
+  "clip_length": "0:10:00",
+  "episodes": {
+    "exu": {
+      "title": "Exandria Unlimited: Calamity, Episode 1",
+      "video": "KlIkkeWmVvA",
+      "clips": [
+        {"name": "exu_a", "start": "0:20:00", "tuning": true},
+        {"name": "exu_b", "start": "0:30:00"}
+      ],
+      "voice_pools": [
+        {"start": "0:00:00", "length": "0:20:00"},
+        {"start": "0:40:00", "length": "1:00:00"}
+      ],
+      "cast": ["Aabria", "Brennan", "Lou", "Luis", "Marisha", "Sam", "Travis"]
+    },
+    "c2e1": {
+      "title": "Critical Role Campaign 2, Episode 1",
+      "video": "byva0hOj8CU",
+      "clips": [
+        {"name": "c2e1_a", "start": "1:55:00"},
+        {"name": "c2e1_b", "start": "2:45:00"}
+      ],
+      "voice_pools": [
+        {"start": "0:35:00", "length": "0:30:00"}
+      ],
+      "cast": ["Ashley", "Laura", "Liam", "Marisha", "Matt", "Sam", "Taliesin", "Travis"]
+    },
+    "c3e1": {
+      "title": "Critical Role Campaign 3, Episode 1",
+      "video": "P8pLvV3FjPc",
+      "clips": [
+        {"name": "c3e1_a", "start": "2:00:00"},
+        {"name": "c3e1_b", "start": "3:30:00"}
+      ],
+      "voice_pools": [
+        {"start": "1:35:00", "length": "0:20:00"},
+        {"start": "2:15:00", "length": "0:10:00"}
+      ],
+      "cast": ["Ashley", "Laura", "Liam", "Marisha", "Matt", "Robbie", "Sam", "Taliesin", "Travis"]
+    }
+  }
+}
