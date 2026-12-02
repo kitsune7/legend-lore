@@ -186,6 +186,22 @@ uv run python -m dnd_notetaker.evaluate \
     --pred-json outputs/cr_clip.transcript.json --gold-labels data/gold/cr_clip.gold_labels.json
 ```
 
+## Reproduce the D&D results
+
+One command rebuilds the Critical Role test set on your machine and scores `--identify --align`
+against the speaker-named subtitles (needs `HF_TOKEN`; ~600 MB of downloads; ~30–60 min on CPU):
+
+```bash
+uv run python -m experiments.cr_testset             # download, voice samples + rosters, run, score
+uv run python -m experiments.cr_testset --baseline  # also score default clustering
+```
+
+It downloads six 10-minute test clips from three episodes (Exandria Unlimited: Calamity E1,
+C2E1, C3E1) plus other parts of the same episodes, cuts ~20 s of voice per cast member from
+those parts using the subtitles, writes a roster per episode (`data/crtest_<episode>_roster.json`),
+runs the CLI on each clip and prints accuracy per clip. Audio stays in `data/` and `outputs/`
+(gitignored) — don't commit or share it.
+
 ## Experiments (AMI benchmark)
 
 AMI is a meeting corpus that ships ground-truth speaker labels, so we used it to verify the
