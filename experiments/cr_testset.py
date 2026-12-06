@@ -111,10 +111,15 @@ def download() -> None:
             if r.returncode != 0 or not (DATA / f"crtest_{name}.wav").exists():
                 # yt-dlp prints harmless "PO Token" warnings on success; only show its output on failure
                 sys.exit(f"download failed for {name}:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
-        first = DATA / f"crtest_{clips[0][0]}.en.srt"
         srt = DATA / f"crtest_{ep}.en.srt"
         if not srt.exists():
-            srt.write_text(first.read_text())   # every download carries the whole episode's subtitles
+            # every download carries the whole episode's subtitles, but a flaky subtitle fetch can
+            # skip one clip's copy — take the first copy that exists
+            copies = [DATA / f"crtest_{name}.en.srt" for name, _, _ in jobs]
+            have = next((p for p in copies if p.exists()), None)
+            if have is None:
+                sys.exit(f"no subtitles were downloaded for {ep}; delete data/crtest_{ep}_*.wav and retry")
+            srt.write_text(have.read_text())
 
 
 def build_samples() -> None:
