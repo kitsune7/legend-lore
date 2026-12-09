@@ -28,9 +28,6 @@ def transcribe(wav_16k: str | Path, model_size: str = "small", language: str | N
     word_timestamps lets merge.py split a line where the speaker changes.
     condition_on_previous_text=False stops Whisper feeding its own output back in,
     the usual cause of repeat loops (one AMI run produced "I'm Sarah." x8).
-
-    Call this BEFORE loading any pyannote model in the same process — see the
-    note in pipeline.run (numba vs speechbrain import crash).
     """
     import whisper  # lazy import (heavy)
 

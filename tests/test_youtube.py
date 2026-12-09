@@ -128,7 +128,6 @@ class StreamTests(unittest.TestCase):
             i = ff_cmd.index(flag[0])
             self.assertEqual(ff_cmd[i + 1], flag[1])
         yt_cmd = calls[0][0]
-        self.assertIn("youtube:player_client=ios,android,tv", yt_cmd)
         self.assertEqual(yt_cmd[yt_cmd.index("-o") + 1], "-")
 
     def test_ytdlp_failure_raises_with_stderr_and_removes_partial(self):

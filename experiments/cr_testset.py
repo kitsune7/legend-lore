@@ -28,14 +28,18 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import soundfile as sf
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA, OUT = ROOT / "data", ROOT / "outputs"
 SR, TRIM, SAMPLE_SECONDS = 16000, 0.15, 20.0
+AUDIO_DURATION_TOLERANCE = 1.0  # cut times are rounded to whole seconds by fetch_clip.sh
 DEFAULT_CONFIG = Path(__file__).with_name("cr_testset_episodes.json")
 EPISODES: dict = {}   # filled by load_config()
 TUNING: set[str] = set()
@@ -97,47 +101,78 @@ def load_subtitles(srt: Path, start: float, length: float) -> list[tuple[float, 
 
 
 # ---------- stages ----------
+def _wav_duration(path: Path) -> float:
+    try:
+        info = sf.info(path)
+    except sf.LibsndfileError:
+        return 0.0
+    return info.duration
+
+
+def _complete_audio(duration: float, expected: float) -> bool:
+    return duration > 0 and abs(duration - expected) <= AUDIO_DURATION_TOLERANCE
+
+
 def download() -> None:
     for ep, e in EPISODES.items():
         vid, clips, pools = e["video"], e["clips"], e["pools"]
         jobs = list(clips) + [(f"{ep}_pool{i}", start, length) for i, (start, length) in enumerate(pools)]
         for name, start, length in jobs:
-            if (DATA / f"crtest_{name}.wav").exists():
+            wav = DATA / f"crtest_{name}.wav"
+            duration = _wav_duration(wav)
+            if _complete_audio(duration, length):
                 continue
             hms = lambda s: f"{int(s // 3600):02d}:{int(s % 3600 // 60):02d}:{int(s % 60):02d}"
             print(f"[download] {name}: {vid} {hms(start)} +{hms(length)}", flush=True)
             r = subprocess.run(["bash", "scripts/fetch_clip.sh", vid, hms(start), hms(length), f"crtest_{name}"],
                                cwd=ROOT, capture_output=True, text=True)
-            if r.returncode != 0 or not (DATA / f"crtest_{name}.wav").exists():
-                # yt-dlp prints harmless "PO Token" warnings on success; only show its output on failure
-                sys.exit(f"download failed for {name}:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+            duration = _wav_duration(wav)
+            if r.returncode != 0 or not _complete_audio(duration, length):
+                sys.exit(f"download failed for {name}: expected {length:.1f}s, found {duration:.1f}s in {wav}\n"
+                         f"{r.stdout[-2000:]}{r.stderr[-2000:]}")
         srt = DATA / f"crtest_{ep}.en.srt"
-        if not srt.exists():
-            # every download carries the whole episode's subtitles, but a flaky subtitle fetch can
-            # skip one clip's copy — take the first copy that exists
-            copies = [DATA / f"crtest_{name}.en.srt" for name, _, _ in jobs]
-            have = next((p for p in copies if p.exists()), None)
-            if have is None:
-                sys.exit(f"no subtitles were downloaded for {ep}; delete data/crtest_{ep}_*.wav and retry")
-            srt.write_text(have.read_text())
+        if srt.is_file():
+            continue
+        # Every download carries the whole episode's subtitles, but a flaky subtitle fetch can
+        # skip one clip's copy — take the first copy that exists.
+        for name, _, _ in jobs:
+            cached = DATA / f"crtest_{name}.en.srt"
+            if cached.is_file():
+                shutil.copyfile(cached, srt)
+                break
+        else:
+            print(f"[download] {ep}: English subtitles", flush=True)
+            r = subprocess.run(["bash", "scripts/fetch_clip.sh", "--subtitles-only", vid, f"crtest_{ep}"],
+                               cwd=ROOT, capture_output=True, text=True)
+            if r.returncode != 0 or not srt.is_file():
+                sys.exit(f"download failed for {ep}: expected manual English subtitles at {srt}\n"
+                         f"{r.stdout[-2000:]}{r.stderr[-2000:]}")
 
 
 def build_samples() -> None:
     """~20 s per cast member from that episode's pools: their longest subtitle lines (>= 1.5 s),
     trimmed 0.15 s at each edge, concatenated."""
     import numpy as np
-    import soundfile as sf
 
     for ep, e in EPISODES.items():
         pools, cast = e["pools"], e["cast"]
         roster_path = DATA / f"crtest_{ep}_roster.json"
-        if roster_path.exists():
-            have = {p["player_name"] for p in json.loads(roster_path.read_text())["players"]}
-            if have <= set(cast) and len(have) >= len(cast) - 1:
-                continue   # up to date (a cast member with no solo lines may be missing)
-            print(f"[samples] {ep}: cast changed — rebuilding voice samples")
         srt = DATA / f"crtest_{ep}.en.srt"
-        audio = [sf.read(DATA / f"crtest_{ep}_pool{i}.wav", dtype="float32")[0] for i in range(len(pools))]
+        pool_paths = [DATA / f"crtest_{ep}_pool{i}.wav" for i in range(len(pools))]
+        for path, (_, length) in zip(pool_paths, pools):
+            duration = _wav_duration(path)
+            if not _complete_audio(duration, length):
+                sys.exit(f"[samples] {ep}: expected {length:.1f}s, found {duration:.1f}s in {path}; "
+                         "rerun with --stage download")
+        if roster_path.exists():
+            players = json.loads(roster_path.read_text())["players"]
+            have = {p["player_name"] for p in players}
+            if (have and have <= set(cast) and len(have) >= len(cast) - 1
+                    and all(p.stat().st_mtime_ns <= roster_path.stat().st_mtime_ns for p in [srt, *pool_paths])
+                    and all(_wav_duration(ROOT / p["enroll_wav"]) > 0 for p in players)):
+                continue
+            print(f"[samples] {ep}: rebuilding voice samples")
+        audio = [sf.read(path, dtype="float32")[0] for path in pool_paths]
         spans = defaultdict(list)
         for k, (start, length) in enumerate(pools):
             for a, b, who, _ in load_subtitles(srt, start, length):
@@ -149,17 +184,20 @@ def build_samples() -> None:
         for who in cast:
             chunks, total = [], 0.0
             for k, a, b in sorted(spans[who], key=lambda s: s[1] - s[2]):   # longest first
-                chunks.append(audio[k][int(a * SR):int(b * SR)])
-                total += b - a
+                chunk = audio[k][int(a * SR):int(b * SR)]
+                total += len(chunk) / SR
+                chunks.append(chunk)
                 if total >= SAMPLE_SECONDS:
                     break
-            if not chunks:
+            if not total:
                 print(f"[samples] {ep}: no solo lines for {who} in the pools — left out of the roster")
                 continue
             path = voices / f"{who}.wav"
             sf.write(path, np.concatenate(chunks)[: int(SAMPLE_SECONDS * SR)], SR)
             players.append({"player_name": who, "enroll_wav": str(path.relative_to(ROOT))})
             print(f"[samples] {ep}: {who:9} {min(total, SAMPLE_SECONDS):4.1f} s", flush=True)
+        if not players:
+            sys.exit(f"[samples] {ep}: no usable solo lines in the voice pools")
         roster_path.write_text(json.dumps({"players": players}, indent=1))
 
 
@@ -171,12 +209,17 @@ def run(model: str, baseline: bool) -> None:
                 if mode == "baseline" and not baseline:
                     continue
                 out = OUT / f"cr_testset_{mode}"
-                if (out / f"crtest_{name}.transcript.json").exists():
+                wav = DATA / f"crtest_{name}.wav"
+                transcript = out / f"crtest_{name}.transcript.json"
+                inputs = [wav, DATA / f"crtest_{ep}_roster.json"] if mode == "identify" else [wav]
+                if transcript.exists() and all(p.stat().st_mtime_ns <= transcript.stat().st_mtime_ns for p in inputs):
                     continue
                 print(f"[run] {name} ({mode})", flush=True)
-                subprocess.run([sys.executable, "-m", "dnd_notetaker.cli", "--audio", str(DATA / f"crtest_{name}.wav"),
-                                "--model", model, "--out", str(out), *flags], cwd=ROOT, check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                result = subprocess.run([sys.executable, "-u", "-m", "dnd_notetaker.cli", "--audio", str(wav),
+                                         "--model", model, "--out", str(out), *flags], cwd=ROOT,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                if result.returncode != 0:
+                    sys.exit(f"[run] {name} ({mode}) failed (exit {result.returncode}):\n{result.stdout[-6000:]}")
 
 
 def score() -> None:

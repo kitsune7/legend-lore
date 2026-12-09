@@ -61,22 +61,23 @@ def _unit(v: np.ndarray) -> np.ndarray:
 
 
 def score_windows(wav_16k: str | Path, roster: dict) -> WindowScores:
-    from pyannote.audio import Inference, Model
-    from pyannote.audio.pipelines import OverlappedSpeechDetection, VoiceActivityDetection
+    from pyannote.audio import Inference
+    from pyannote.audio.utils.signal import Binarize
     import soundfile as sf
 
-    hf._patch_torch_load()
     wav = str(wav_16k)
 
-    seg_model = Model.from_pretrained(SEGMENTATION_MODEL, use_auth_token=hf.token())
-    vad = VoiceActivityDetection(segmentation=seg_model)
-    vad.instantiate({"min_duration_on": 0.0, "min_duration_off": 0.0})
-    osd = OverlappedSpeechDetection(segmentation=seg_model)
-    osd.instantiate({"min_duration_on": 0.0, "min_duration_off": 0.0})
-    speech = vad(wav).get_timeline().support()
-    overlap = osd(wav).get_timeline().support()
+    # Aggregate the top two per-frame speaker scores together: the strongest
+    # detects speech, and the second-strongest detects simultaneous speech.
+    segmentation = Inference(
+        hf.load_model(SEGMENTATION_MODEL),
+        pre_aggregation_hook=lambda scores: np.partition(scores, -2, axis=-1)[..., -2:],
+    )(wav)
+    regions = Binarize(onset=0.5)(segmentation)
+    speech = regions.label_timeline(1).support()
+    overlap = regions.label_timeline(0).support()
 
-    emb_model = Model.from_pretrained(EMBEDDING_MODEL, use_auth_token=hf.token())
+    emb_model = hf.load_model(EMBEDDING_MODEL)
     whole = Inference(emb_model, window="whole")
     import torch
 

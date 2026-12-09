@@ -1,6 +1,6 @@
 """Step 2 — diarization: "how many voices, and who spoke when?"
 
-Uses the pretrained pyannote `speaker-diarization-3.1` pipeline (VAD + embeddings +
+Uses the pretrained pyannote `speaker-diarization-community-1` pipeline (VAD + embeddings +
 clustering + overlap handling bundled). Output is ANONYMOUS clusters (SPEAKER_00, ...);
 binding those to real players is a separate step (enroll.py).
 
@@ -30,8 +30,7 @@ def diarize(
 ) -> list[DiarSegment]:
     """Run pyannote diarization and optionally write an RTTM.
 
-    `num_speakers` forces the cluster count. On AMI this made DER worse
-    (19.4% -> 39.9%), so leave it unset unless you have measured it helps.
+    `num_speakers` forces the cluster count; leave it unset unless you know the count.
     `min_speakers` only sets a floor, so it can recover a quiet speaker that
     would otherwise be merged into a louder one without forcing an exact count.
     """
@@ -54,7 +53,7 @@ def diarize(
     pipe = hf.load_pipeline()
     kwargs = {k: v for k, v in {"num_speakers": num_speakers,
                                 "min_speakers": min_speakers}.items() if v}
-    annotation = pipe(str(wav_16k), **kwargs)
+    annotation = pipe(str(wav_16k), **kwargs).speaker_diarization
 
     segs = sorted(
         (DiarSegment(float(turn.start), float(turn.end), str(label))

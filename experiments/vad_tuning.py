@@ -1,22 +1,19 @@
 """Experiment 3 — can VAD/clustering hyperparameters cut the missed detection?
 
-Sweeps pyannote 3.1 knobs on the 5-min AMI slice, loading the model once.
+Sweeps Community-1 knobs on the 5-min AMI slice, loading the model once.
   segmentation.min_duration_off  — bridge short silences
-  clustering.threshold           — lower = more clusters, higher = more merging
-  clustering.min_cluster_size    — lower = keep small clusters
+  clustering.threshold           — tune the initial agglomerative clustering
+  clustering.Fa, clustering.Fb    — tune VBx within-/between-speaker scaling
 
 Prereq: bash scripts/fetch_ami.sh
 Run:    uv run python -m experiments.vad_tuning      (~3 min per config on CPU)
 
-Result (2026-10-22): missed detection stuck at ~11% in every config (3.1's
-segmentation model is fixed; only clustering is tunable). No config beat the
-defaults; lowering threshold / min_cluster_size only raised confusion.
+The earlier speaker-diarization-3.1 sweep found no improvement; its clustering
+parameters differ from Community-1's.
 """
 from __future__ import annotations
 
 import copy
-
-from pyannote.core import Annotation
 
 from dnd_notetaker import hf
 from dnd_notetaker.evaluate import format_header, format_row, load_annotation, score_der
@@ -42,14 +39,13 @@ configs = [
     ("baseline (defaults)", base),
     ("min_duration_off=0.5", tweak(**{"segmentation.min_duration_off": 0.5})),
     ("threshold=0.5", tweak(**{"clustering.threshold": 0.5})),
-    ("threshold=0.85", tweak(**{"clustering.threshold": 0.85})),
-    ("min_cluster_size=6", tweak(**{"clustering.min_cluster_size": 6})),
-    ("off=0.5 + min_cluster=6",
-     tweak(**{"segmentation.min_duration_off": 0.5, "clustering.min_cluster_size": 6})),
+    ("threshold=0.8", tweak(**{"clustering.threshold": 0.8})),
+    ("Fa=0.2", tweak(**{"clustering.Fa": 0.2})),
+    ("Fb=2.0", tweak(**{"clustering.Fb": 2.0})),
 ]
 
 print("\n" + format_header())
 for name, params in configs:
     pipe.instantiate(params)
-    hyp: Annotation = pipe(AUDIO)
+    hyp = pipe(AUDIO).speaker_diarization
     print(format_row(name, score_der(ref, hyp)), flush=True)

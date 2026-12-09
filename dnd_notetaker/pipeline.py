@@ -57,9 +57,6 @@ def run(
         print("[1/5] preprocess -> 16kHz mono")
         wav = preprocess.to_16k_mono(audio, out_dir / f"{stem}_16k.wav")
 
-    # ASR runs before diarization on purpose: Whisper's word timestamps compile a
-    # numba kernel on first use, and that compile crashes if pyannote has already
-    # imported speechbrain (its lazy `k2` placeholder module raises when touched).
     print(f"[2/5] ASR (whisper {model_size})")
     asr_segs = asr.transcribe(wav, model_size=model_size, language=language)
     print(f"      {len(asr_segs)} transcript segments")

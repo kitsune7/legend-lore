@@ -13,10 +13,9 @@ Two ways to label speakers:
   user names two of their lines). About 96% of lines 2 s or longer get the right *named*
   player. See [Roster identification](#roster-identification-recommended).
 
-- **ASR** — OpenAI Whisper produces the text, with per-word timestamps. (It runs before
-  diarization on purpose — see the note in `pipeline.py`.)
-- **Diarization** — pyannote `speaker-diarization-3.1` answers *who spoke when* as anonymous
-  clusters (`SPEAKER_00`, `SPEAKER_01`, …).
+- **ASR** — OpenAI Whisper produces the text, with per-word timestamps.
+- **Diarization** — pyannote `speaker-diarization-community-1` answers *who spoke when* as
+  anonymous clusters (`SPEAKER_00`, `SPEAKER_01`, …).
 - **Merge** — each word gets the cluster it overlaps most in time, and lines are split where
   the speaker changes.
 - **Enrollment (optional)** — renames clusters to real players by cosine-matching each cluster
@@ -28,10 +27,10 @@ leaves `ic_ooc` and `character_name` as `null` for those later stages.
 ## Setup
 
 Use [uv](https://docs.astral.sh/uv/) for Python and dependency management. The project
-supports Python 3.10–3.13; `.python-version` selects Python 3.11 by default. uv can download
+supports Python 3.11–3.13; `.python-version` selects Python 3.11 by default. uv can download
 that interpreter, so a separate Python installation is not required.
 
-1. Install uv and `ffmpeg` (required on PATH). On macOS:
+1. Install uv and `ffmpeg` (required on PATH, with shared FFmpeg libraries for pyannote audio decoding). On macOS:
 
    ```bash
    brew install uv ffmpeg
@@ -57,10 +56,10 @@ Diarization and enrollment use **gated** pyannote models, so each person needs a
 Hugging Face token:
 
 1. Create a **Read** token at https://huggingface.co/settings/tokens
-2. While logged in, accept the terms on all three model pages:
-   [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) ·
-   [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) ·
-   [embedding](https://huggingface.co/pyannote/embedding)
+2. While logged in, accept the terms for the modes you use:
+   - Default diarization: [speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1). Access to the older 3.1 model does not carry over.
+   - `--identify`: [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0).
+   - Optional cluster enrollment: [embedding](https://huggingface.co/pyannote/embedding).
 3. `cp .env.example .env` and paste the token in (or `export HF_TOKEN=...`). `.env` is gitignored.
 
 Without a token the pipeline still runs, but labels everything `SPEAKER_00`.
@@ -207,6 +206,14 @@ those parts using the subtitles, writes a roster per episode (`data/crtest_<epis
 runs the CLI on each clip and prints accuracy per clip. Audio stays in `data/` and `outputs/`
 (gitignored) — don't commit or share it.
 
+Rerun the same command after a failed download: complete WAVs are reused, and incomplete
+clips and voice pools are downloaded again. If you run `--stage samples` on its own and it
+reports a short or missing pool, run `--stage download` first.
+
+If the episode's subtitle file is missing, the download stage
+reuses subtitles from any cached clip or voice pool for that episode, or fetches just the
+manual English subtitles if no cached copy is available.
+
 ## Full-pipeline evaluation (CHR-12)
 
 After `experiments.cr_testset --baseline` has produced its transcripts, one command scores them
@@ -235,8 +242,10 @@ IC/OOC stage (CHR-11).
 
 ## Experiments (AMI benchmark)
 
-AMI is a meeting corpus that ships ground-truth speaker labels, so we used it to verify the
-diarization. Run `bash scripts/fetch_ami.sh` first, then from the repo root:
+AMI is a meeting corpus with ground-truth speaker labels. Before running the scripts below,
+run `bash scripts/fetch_ami.sh` from the repo root.
+
+These results predate the switch to Community-1; the scripts now use the current stack.
 
 | Script | Question | Result |
 |---|---|---|

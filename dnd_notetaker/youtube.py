@@ -17,10 +17,6 @@ _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _PATH_PREFIXES = {"shorts", "live", "embed"}
 
-# Workaround for YouTube's SABR streaming block (the default web client fails).
-# Same override as scripts/fetch_clip.sh; revisit on yt-dlp upgrades.
-PLAYER_CLIENTS = ("ios", "android", "tv")
-
 _STDERR_TAIL_BYTES = 2048
 
 
@@ -67,7 +63,6 @@ def check_available(url: str) -> dict:
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {"youtube": {"player_client": list(PLAYER_CLIENTS)}},
     }
     try:
         with YoutubeDL(opts) as ydl:
@@ -113,7 +108,6 @@ def stream_to_16k_mono(url: str, dst: str | Path) -> Path:
 
     ytdlp_cmd = [
         sys.executable, "-m", "yt_dlp", "--no-playlist",
-        "--extractor-args", "youtube:player_client=" + ",".join(PLAYER_CLIENTS),
         "-f", "bestaudio/best", "-o", "-", url,
     ]
     ffmpeg_cmd = [
