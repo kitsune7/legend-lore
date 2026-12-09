@@ -148,7 +148,7 @@ SLIDES = [
     <p style="margin-top:28px;font-size:20px;">Christopher Bradshaw · Zach Walton · Brandon Jackson</p>
     <p class="tiny" style="margin-top:6px;">9 December 2026 · github.com/kitsune7/legend-lore</p>
   </div>""",
- "Introduce the team and the project in one sentence: we turn a recorded D&D session into a transcript where every line is labeled with the player who said it."),
+ "Introduce the team and the project in one sentence: we turn a recorded D&D session into a transcript where every line is labeled with the player who said it. Mention that we used Linear to track our progress on the project."),
 
 # 2 -------------------------------------------------------------------------------------------
 ("Goal & Motivation", f"""
