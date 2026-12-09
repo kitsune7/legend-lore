@@ -550,7 +550,6 @@ WHISPER large-v3 (+ our label)
   <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
     <h1 style="border:none;font-size:48px;">Questions?</h1>
     <p style="font-size:22px;">github.com/kitsune7/legend-lore</p>
-    <p class="small" style="margin-top:18px;"><code>uv run python -m dnd_notetaker.cli --audio session.wav --roster roster.json --identify --align</code></p>
   </div>""",
  "Q&A, about 5 minutes."),
 
