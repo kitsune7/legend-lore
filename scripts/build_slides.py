@@ -192,7 +192,7 @@ Liam (?): More yes,</pre>
     <div class="box"><h2>Our objective (from the proposal)</h2>
       <p class="small"><b>Input:</b> session audio + a roster (player names, character names, a short voice sample per player).</p>
       <p class="small" style="margin-top:8px;"><b>Output:</b> timestamped transcript; each line assigned to a <b>player</b>, then tagged <b>in-character / out-of-character</b>, with in-character lines labeled by character.</p>
-      <p class="small" style="margin-top:8px;"><b>This semester:</b> the player-attribution stage, end to end and measured. {TODO("status of the in-character stage")}</p>
+      <p class="small" style="margin-top:8px;"><b>This semester:</b> the player-attribution stage, end to end and measured. The in-character stage is planned for Spring 2027.</p>
     </div>
   </div>""",
  "Why is this hard: one person, many voices; the DM plays every NPC; big uneven tables. Prior work quantified it (0.33 vs 0.12 DER). Our objective has two stages; this semester we built and measured the first one — who is speaking. We haven't gotten to in-character / out-of-character classification yet."),
@@ -266,7 +266,8 @@ Liam (?): More yes,</pre>
   <div class="grid3" style="margin-top:22px;">
     <div class="box"><h2>Pretrained, no training</h2><p class="small">Whisper (ASR), pyannote segmentation-3.0 (speech detection), WeSpeaker ResNet34 (voice fingerprints), MMS_FA (alignment).</p></div>
     <div class="box"><h2>Output per line</h2><p class="small"><code>start, end, text, player_name, spk_confidence, low_confidence</code> + empty <code>ic_ooc</code>, <code>character_name</code> for the next stage.</p></div>
-    <div class="box"><h2>Engineering</h2><p class="small">Python package + CLI (<code>uv</code>), YouTube streaming input, reproducible test-set script. {TODO("credit / other pieces")}</p></div>
+    <div class="box"><h2>Engineering</h2><p class="small">Python package + CLI (<code>uv</code>), YouTube streaming input, reproducible test-set script, full-pipeline evaluation.</p>
+      <p class="tiny" style="margin-top:6px;"><b>Brandon:</b> pipeline, roster matching, alignment, confidence, test set · <b>Chris:</b> uv setup, YouTube input, slides · <b>Zach:</b> datasets, proposal, evaluation (DER, macro-F1, WER/CER), GPU reruns</p></div>
   </div>""",
  "The pipeline is deliberately simple steps, all pretrained models — we train nothing in this stage. The key step is 'who is speaking', which I'll explain next. Every line comes out with a name, a confidence score, and empty slots for the in-character stage."),
 
@@ -317,9 +318,11 @@ Liam (?): More yes,</pre>
         <li>Distill into a small encoder classifier; ablate text-only vs text + prosody</li>
       </ol>
       <p class="small" style="margin-top:8px;">Input is this stage's output: lines with player names and <code>low_confidence</code>; fills <code>ic_ooc</code> and <code>character_name</code>.</p></div>
-    <div class="box todo-box"><h2>Status</h2><p class="small">{TODO("what's done on the IC/OOC stage, results if any, or say it moves to Spring 2027")}</p></div>
+    <div class="box"><h2>Status</h2><p class="small"><b>Not started this semester; it moves to Spring 2027</b> (Linear CHR-11).</p>
+      <p class="small" style="margin-top:8px;">Stage one already writes empty <code>ic_ooc</code> and <code>character_name</code> fields, so stage two can start from today's transcripts.</p>
+      <p class="small" style="margin-top:8px;">The proposal's in-character macro-F1 and the LLM zero-shot baseline will be measured then.</p></div>
   </div>""",
- "[Team to fill.] The second stage tags each line in- or out-of-character. Plan from the proposal: LLM zero-shot, weak-label CRD3, verify a gold subset, distill to a small classifier. It consumes exactly the output format the first stage produces."),
+ "This stage isn't started yet; it moves to Spring 2027. The second stage tags each line in- or out-of-character. Plan from the proposal: LLM zero-shot, weak-label CRD3, verify a gold subset, distill to a small classifier. It consumes exactly the output format the first stage produces."),
 
 # 11 ------------------------------------------------------------------------------------------
 ("Technical Approach", f"""
@@ -407,6 +410,109 @@ Taliesin (?): She has a really              <span class="bad">✗</span></pre>
   </div>""",
  "The confidence flag is calibrated: unflagged lines are 93% correct, flagged ones are 55%, close to a coin flip. Almost all flags are short lines. In this real excerpt every mistake carries the (?)."),
 
+# 14b -----------------------------------------------------------------------------------------
+("Results", f"""
+  <h1>Transcription accuracy: word and character error rate</h1>
+  <div class="grid2">
+    <div class="box"><h2>Whisper base vs large-v3 (5 held-out clips)</h2>
+      <table>
+        <tr><th></th><th class="num">base</th><th class="num">large-v3</th></tr>
+        <tr><td><b>Word error rate (WER)</b></td><td class="num">25.6%</td><td class="num"><b>14.3%</b></td></tr>
+        <tr><td><b>Character error rate (CER)</b></td><td class="num">17.9%</td><td class="num"><b>11.1%</b></td></tr>
+        <tr><td>wrong / missing / extra words</td><td class="num">11.5 / 6.7 / 7.4%</td><td class="num">4.4 / 4.3 / 5.6%</td></tr>
+        <tr><td>Lines ≥ 2 s with the right player</td><td class="num">95.5%</td><td class="num">95.5%</td></tr>
+      </table>
+      <p class="tiny">WER: share of words substituted, missing or extra vs the subtitle text. CER: the same per character (letters, digits, spaces).</p></div>
+    <div class="box"><h2>By campaign (large-v3)</h2>
+      <table>
+        <tr><th>Episode</th><th class="num">Words</th><th class="num">WER</th><th class="num">CER</th></tr>
+        <tr><td>EXU: Calamity E1</td><td class="num">1,364</td><td class="num">8.3%</td><td class="num">5.7%</td></tr>
+        <tr><td>Campaign 2 E1</td><td class="num">2,954</td><td class="num">17.3%</td><td class="num">14.0%</td></tr>
+        <tr><td>Campaign 3 E1</td><td class="num">3,068</td><td class="num">14.2%</td><td class="num">10.8%</td></tr>
+        <tr><td><b>All held-out</b></td><td class="num"><b>7,386</b></td><td class="num"><b>14.3%</b></td><td class="num"><b>11.1%</b></td></tr>
+      </table>
+      <ul class="small">
+        <li>The bigger model nearly halves WER, mostly by mishearing fewer words.</li>
+        <li>Speaker labels don't change: they come from the audio, not the text.</li>
+        <li>The subtitles drop fillers and condense crosstalk, so these rates overstate Whisper's real error.</li></ul></div>
+  </div>
+  <p class="tiny">Our rerun on one RTX PRO 6000 GPU (slide 12's 96.5% is an earlier CPU run of the same test set); reference = subtitle text. Reproduce: <code>experiments.cr_testset --model large-v3</code> then <code>experiments.cr_eval</code></p>
+  <div class="takeaway">Whisper large-v3 gets about 6 of every 7 words right (14% WER, 11% CER); speaker labeling doesn't depend on it.</div>""",
+ "WER is word error rate: the share of words that are wrong, missing or extra compared with the subtitles. CER is the same thing per character. Moving from Whisper base to large-v3 drops WER from 26 to 14 percent, mostly fewer misheard words, and it leaves speaker labeling unchanged at 95.5 percent, because who-is-speaking comes from the audio. The Exandria clip is the cleanest; the Campaign 2 clips are the hardest. One caveat: the subtitles are edited, so these error rates are on the high side."),
+
+# 14c -----------------------------------------------------------------------------------------
+("Results", f"""
+  <h1>Transcription error by speaker: talk time matters most</h1>
+  <div class="split" style="grid-template-columns:1.5fr 1fr;">
+    <table class="compact">
+    <tr><th>Speaker</th><th>Campaign</th><th class="num">Talk time</th><th class="num">Words</th><th class="num">WER</th><th class="num">CER</th></tr>
+    <tr><td>Matt</td><td>Campaign 2</td><td class="num">503 s</td><td class="num">1,421</td><td class="num">16.3%</td><td class="num">12.5%</td></tr>
+    <tr><td>Matt</td><td>Campaign 3</td><td class="num">361 s</td><td class="num">1,226</td><td class="num">18.3%</td><td class="num">13.2%</td></tr>
+    <tr><td>Sam</td><td>EXU</td><td class="num">284 s</td><td class="num">673</td><td class="num" style="color:var(--green);font-weight:700;">7.0%</td><td class="num">4.7%</td></tr>
+    <tr><td>Brennan</td><td>EXU</td><td class="num">240 s</td><td class="num">611</td><td class="num" style="color:var(--green);font-weight:700;">9.7%</td><td class="num">7.4%</td></tr>
+    <tr><td>Sam</td><td>Campaign 3</td><td class="num">172 s</td><td class="num">476</td><td class="num">16.0%</td><td class="num">14.3%</td></tr>
+    <tr><td>Ashley</td><td>Campaign 2</td><td class="num">141 s</td><td class="num">308</td><td class="num" style="color:var(--red);font-weight:700;">34.7%</td><td class="num">29.5%</td></tr>
+    <tr><td>Taliesin</td><td>Campaign 3</td><td class="num">121 s</td><td class="num">380</td><td class="num">16.6%</td><td class="num">14.3%</td></tr>
+    <tr><td>Sam</td><td>Campaign 2</td><td class="num">113 s</td><td class="num">252</td><td class="num">21.0%</td><td class="num">18.0%</td></tr>
+    <tr><td>Marisha</td><td>Campaign 2</td><td class="num">100 s</td><td class="num">227</td><td class="num">26.9%</td><td class="num">23.2%</td></tr>
+    <tr><td>Taliesin</td><td>Campaign 2</td><td class="num">97 s</td><td class="num">241</td><td class="num" style="color:var(--green);font-weight:700;">10.0%</td><td class="num">9.8%</td></tr>
+    <tr><td>Ashley</td><td>Campaign 3</td><td class="num">94 s</td><td class="num">239</td><td class="num">22.6%</td><td class="num">18.8%</td></tr>
+    <tr><td>Travis</td><td>Campaign 3</td><td class="num">85 s</td><td class="num">216</td><td class="num">16.7%</td><td class="num">12.7%</td></tr>
+    <tr><td>Liam</td><td>Campaign 2</td><td class="num">78 s</td><td class="num">232</td><td class="num">22.8%</td><td class="num">18.2%</td></tr>
+    <tr><td>Liam</td><td>Campaign 3</td><td class="num">65 s</td><td class="num">207</td><td class="num">16.9%</td><td class="num">12.0%</td></tr>
+    <tr><td>Laura</td><td>Campaign 2</td><td class="num">62 s</td><td class="num">178</td><td class="num">20.2%</td><td class="num">18.0%</td></tr>
+    <tr><td>Robbie</td><td>Campaign 3</td><td class="num">60 s</td><td class="num">170</td><td class="num">21.8%</td><td class="num">18.0%</td></tr>
+    <tr><td>Travis</td><td>Campaign 2</td><td class="num">54 s</td><td class="num">84</td><td class="num" style="color:var(--red);font-weight:700;">38.1%</td><td class="num">30.8%</td></tr>
+    <tr><td>Marisha</td><td>Campaign 3</td><td class="num">35 s</td><td class="num">96</td><td class="num" style="color:var(--red);font-weight:700;">49.0%</td><td class="num">33.1%</td></tr>
+    <tr><td>Laura</td><td>Campaign 3</td><td class="num">22 s</td><td class="num">49</td><td class="num" style="color:var(--red);font-weight:700;">42.9%</td><td class="num">34.6%</td></tr>
+    <tr><td>Travis</td><td>EXU</td><td class="num">20 s</td><td class="num">48</td><td class="num" style="color:var(--red);font-weight:700;">41.7%</td><td class="num">30.3%</td></tr>
+    </table>
+    <div><ul class="small">
+      <li><b>2+ minutes of speech:</b> 7-18% WER (except Ashley, C2: 35%).</li>
+      <li><b>Under a minute:</b> 38-49%. Short, choppy lines and interjections are hardest.</li>
+      <li><b>The episode matters too:</b> Sam is 7% in EXU but 21% in Campaign 2.</li>
+      <li><b>Speaker labels show the same pattern:</b> clustering names low-talk players right 66% of the time vs 85% for the rest; roster matching 87% vs 91%.</li></ul>
+      <p class="tiny" style="margin-top:10px;">Whisper large-v3, held-out clips, sorted by talk time. Words are credited to a person by whole Whisper line, so per-person rates run ~4 pts above the overall 14.3%: read the pattern, not single numbers. Speakers with under 20 words are left out.</p></div>
+  </div>""",
+ "Sorted by how long each person talks. Everyone with two minutes or more lands between 7 and 18 percent word error, apart from Ashley in Campaign 2. The four lowest-talk entries are all 38 to 49 percent. The same voice also varies by episode: Sam is 7 percent in Exandria and 21 in Campaign 2. And speaker labeling shows the same pattern: clustering gets low-talk players right only 66 percent of the time, while roster matching gets them 87 percent."),
+
+# 14d -----------------------------------------------------------------------------------------
+("Results", f"""
+  <h1>What drives transcription errors: crosstalk, not filler words</h1>
+  <div class="split" style="grid-template-columns:1fr 1fr;">
+    <div>
+      <table>
+        <tr><th>Where the words are</th><th class="num">Share of words</th><th class="num">WER</th></tr>
+        <tr><td><b>Crosstalk</b> (overlap detected by pyannote)</td><td class="num">11%</td><td class="num" style="color:var(--red);font-weight:700;">33.2%</td></tr>
+        <tr><td>One voice</td><td class="num">89%</td><td class="num">12.2%</td></tr>
+        <tr><td>Within 1 s of a speaker change</td><td class="num">61%</td><td class="num">~17%</td></tr>
+        <tr><td>Mid-turn</td><td class="num">39%</td><td class="num">~10%</td></tr>
+      </table>
+      <table style="margin-top:12px;">
+        <tr><th>Cost to overall WER (14.5%)</th><th class="num">Points</th></tr>
+        <tr><td>Crosstalk (vs one-voice rate)</td><td class="num"><b>+2.2</b></td></tr>
+        <tr><td>Filler words (um, uh, oh, yeah, okay…)</td><td class="num">+1.2</td></tr>
+        <tr><td>Word order (right word, wrong place)</td><td class="num">&lt; 1</td></tr>
+      </table></div>
+    <div class="box"><h2>How Whisper writes crosstalk (C2E1, clip B)</h2>
+      <pre class="tx small2">SUBTITLES
+MARISHA: I had my staff-- oh, I had my staff,
+         but I said--
+LIAM:    You said Superman punch, man.
+MARISHA: It's fine, it's fine. Six damage.
+
+WHISPER large-v3 (+ our label)
+[Marisha] I have my stat. Oh, I have
+[Matt]    my stat.
+[Matt]    You said you're doing good. You said
+          Superman punch.
+[Matt]    It's fine. It's fine.
+[Marisha] It's fine. Six damage.</pre>
+      <p class="tiny">Whisper never marks overlap; it alternates short lines. Our pipeline detects overlap (7.5% of speech) but the transcript gives each line one speaker.</p></div>
+  </div>
+  <div class="takeaway">Crosstalk triples the error rate, and the transcript doesn't show it yet.</div>""",
+ "Where the errors come from. Where people talk over each other, about 11 percent of words, the error rate is 33 percent against 12 for one voice; that adds about 2 points to the overall rate. Filler words add about one point, and word order less than one. The example shows why: Whisper writes overlapping speech as alternating short lines, keeps reactions the subtitles dropped, mishears staff as stat, and our speaker labels slip to Matt during the overlap. The pipeline detects the overlap; the transcript just doesn't show it yet."),
+
 # 15 ------------------------------------------------------------------------------------------
 ("Challenges & Interpretation", f"""
   <h1>Challenges and what the errors tell us</h1>
@@ -417,7 +523,7 @@ Taliesin (?): She has a really              <span class="bad">✗</span></pre>
       <li>From 2 s up it's <b>~99%</b>; very long lines dip (93%) when a quick interjection isn't split out.</li>
       <li><b>Why it works:</b> knowing the roster turns open-ended clustering into a choice among a handful of people.</li>
       <li><b>Caveats:</b> subtitle ground truth is imperfect (and CRD3 is the same source); Critical Role is studio audio; overlap gets one label per word.</li>
-      <li>Weakest clip (C3E1 A, 90%) is a 9-person table, but the other 9-person clip got 98%. {TODO("worth a look: why clip A?")}</li></ul></div>
+      <li>Weakest clip (C3E1 A, 90%) is a 9-person table, but the other 9-person clip got 98%. It isn't crosstalk either (6% of its speech overlaps, among the lowest); the misses are spread over Matt, Liam and Taliesin, a line or two each. A by-ear check is next.</li></ul></div>
   </div>""",
  "The errors are mostly about length: under a second, 63 percent of words are right; from two seconds up, about 99. Very long lines dip a little when a quick interjection gets folded in. The main reason it works: knowing the roster turns an open-ended problem into a closed choice. Caveats: the ground truth is subtitles, Critical Role is studio audio, and overlapping speech gets one label. The weakest clip isn't explained by table size, since the other nine-person clip scored 98."),
 
@@ -431,10 +537,11 @@ Taliesin (?): She has a really              <span class="bad">✗</span></pre>
       <li>Every line carries a calibrated confidence flag for the next stage.</li></ul></div>
     <div class="box"><h2>Spring 2027</h2><ul class="small">
       <li><b>In-character stage:</b> LLM zero-shot → weak-label CRD3 → gold set → distilled classifier</li>
-      <li><b>Verified gold set</b> (finish the by-ear review): exact DER timing, plus WER</li>
+      <li><b>Verified gold set</b> (finish the by-ear review): exact DER timing, plus speaker-attributed WER (cpWER)</li>
       <li><b>Home recordings</b> from our own table</li>
       <li>Fine-tune voice fingerprints on subtitle-labeled lines (character voices, similar voices)</li>
-      <li>{TODO("anything else / owners")}</li></ul></div>
+      <li><b>Show crosstalk in the transcript:</b> overlap is already detected; it's 10% of words at 3× the error rate</li>
+      <li>Owners assigned at the first spring meeting</li></ul></div>
   </div>""",
  "Wrap up in one minute: we built and measured stage one; it's reproducible; it's ready for stage two. Spring: the in-character stage, a verified gold set, home recordings, and fine-tuning."),
 
@@ -443,7 +550,6 @@ Taliesin (?): She has a really              <span class="bad">✗</span></pre>
   <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
     <h1 style="border:none;font-size:48px;">Questions?</h1>
     <p style="font-size:22px;">github.com/kitsune7/legend-lore</p>
-    <p class="small" style="margin-top:18px;"><code>uv run python -m dnd_notetaker.cli --audio session.wav --roster roster.json --identify --align</code></p>
   </div>""",
  "Q&A, about 5 minutes."),
 
@@ -486,6 +592,7 @@ CSS = """
   th { background: var(--th); color: var(--teal-dark); }
   tr:nth-child(even) td { background: var(--row); }
   td.num, th.num { text-align: right; white-space: nowrap; }
+  table.compact { font-size: 13px; } table.compact th, table.compact td { padding: 2px 8px; line-height: 1.25; }
   .takeaway { margin-top: auto; padding-top: 12px; font-size: 21px; font-weight: 600; color: var(--teal-dark); border-top: 3px solid var(--gold); }
   .big { font-size: 54px; font-weight: 700; color: var(--teal-dark); line-height: 1.05; }
   .stat { text-align: center; } .stat .lbl { font-size: 15px; color: var(--muted); margin-top: 6px; }

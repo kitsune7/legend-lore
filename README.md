@@ -207,6 +207,32 @@ those parts using the subtitles, writes a roster per episode (`data/crtest_<epis
 runs the CLI on each clip and prints accuracy per clip. Audio stays in `data/` and `outputs/`
 (gitignored) — don't commit or share it.
 
+## Full-pipeline evaluation (CHR-12)
+
+After `experiments.cr_testset --baseline` has produced its transcripts, one command scores them
+on every metric in the project charter, against the same speaker-named subtitles (no downloads,
+no GPU, about a minute):
+
+```bash
+uv run python -m experiments.cr_eval              # DER collar 0.25 s
+uv run python -m experiments.cr_eval --collar 0.5
+```
+
+| Metric | Systems |
+|---|---|
+| Player ID — accuracy and macro-F1 over the cast, lines 1 s+ and 2 s+ | `--identify --align`, pyannote clustering (best-case naming), majority-class predictor |
+| DER — miss / false alarm / confusion | `--identify --align`, pyannote clustering |
+| WER — substitutions / deletions / insertions | Whisper (same text in both runs) |
+
+The majority-class predictor gives every line to whoever talks most in the episode's voice-pool
+slices, never the test clips. Results go to `outputs/cr_eval/results.md` (tables for the report)
+and `results.json`.
+
+Subtitles are an approximate ground truth: cues are timed for reading and never overlap (so
+overlapping speech counts as false alarm), and the text is lightly edited (fillers dropped), so
+DER and WER are upper bounds. In-character macro-F1 and the LLM zero-shot baseline wait on the
+IC/OOC stage (CHR-11).
+
 ## Experiments (AMI benchmark)
 
 AMI is a meeting corpus that ships ground-truth speaker labels, so we used it to verify the
